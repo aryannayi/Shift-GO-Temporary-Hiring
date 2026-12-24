@@ -1,141 +1,1111 @@
 openapi: 3.0.3
 info:
-  title: ShopSphere API
-  version: "1.0"
-  description: REST API for the ShopSphere multi-vendor e-commerce platform.
+  title: ShiftGo API
+  version: "1.0.0"
+  description: >-
+    REST API for ShiftGo, an AI-assisted on-demand temporary workforce platform
+    built with Next.js App Router, Prisma, and PostgreSQL. Authentication uses an
+    HTTP-only JWT cookie (`shiftgo_token`).
 servers:
-  - url: http://localhost:5000/api/v1
-paths:
-  /auth/login:
-    post:
-      summary: Log in and receive an access token
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email, password]
-              properties:
-                email: { type: string, format: email }
-                password: { type: string }
-      responses:
-        "200":
-          description: Login successful
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  access_token: { type: string }
-                  user:
-                    type: object
-                    properties:
-                      id: { type: string }
-                      name: { type: string }
-                      role: { type: string, enum: [customer, seller, admin] }
-        "401":
-          description: Invalid credentials
+  - url: http://localhost:3000
+    description: Local Next.js development server
 
-  /products:
-    get:
-      summary: List products
-      parameters:
-        - in: query
-          name: category
-          schema: { type: string }
-        - in: query
-          name: search
-          schema: { type: string }
-        - in: query
-          name: min_price
-          description: Minimum price in paise
-          schema: { type: integer, minimum: 0 }
-        - in: query
-          name: max_price
-          description: Maximum price in paise
-          schema: { type: integer, minimum: 0 }
-        - in: query
-          name: page
-          schema: { type: integer, default: 1 }
-      responses:
-        "200":
-          description: Paginated product list
-    post:
-      summary: Create a product (seller only)
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ProductInput"
-      responses:
-        "201":
-          description: Product created
-
-  /products/suggest-category:
-    post:
-      summary: Suggest categories for a product title and description (seller only)
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [title]
-              properties:
-                title: { type: string }
-                description: { type: string, maxLength: 1000 }
-      responses:
-        "200":
-          description: Top 3 category suggestions
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  low_confidence: { type: boolean }
-                  suggestions:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        category: { type: string }
-                        confidence: { type: number }
-        "400":
-          description: Missing or invalid input
-
-  /orders:
-    post:
-      summary: Place an order from the current cart
-      security:
-        - bearerAuth: []
-      responses:
-        "201":
-          description: Order created, payment pending
-        "409":
-          description: Insufficient stock for one or more items
+tags:
+  - name: Auth
+    description: User registration, login, logout, and session inspection
+  - name: Dashboard
+    description: Role-specific dashboard summaries
+  - name: AI
+    description: Gemini-powered shift description drafting with deterministic fallback
+  - name: Shifts
+    description: Shift discovery, creation, applications, and offers
+  - name: Worker
+    description: Worker offer inbox
+  - name: Offers
+    description: Offer acceptance and atomic booking creation
+  - name: Bookings
+    description: Booking cancellation, emergency rescue, OTP check-in/out, and extra hours
+  - name: Admin
+    description: Platform oversight and business verification
+  - name: Dev
+    description: Development/demo data seeding
 
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: shiftgo_token
+      description: >-
+        HTTP-only JWT session cookie (HS256) issued by POST /api/auth/login or
+        POST /api/auth/register.
+
   schemas:
-    ProductInput:
+    Role:
+      type: string
+      enum: [WORKER, BUSINESS, ADMIN]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, PENDING]
+    VerificationStatus:
+      type: string
+      enum: [PENDING, VERIFIED, REJECTED]
+    ShiftStatus:
+      type: string
+      enum: [DRAFT, OPEN, FILLED, IN_PROGRESS, COMPLETED, CANCELLED, RESCUE_ACTIVE]
+    ApplicationStatus:
+      type: string
+      enum: [APPLIED, SHORTLISTED, REJECTED, WITHDRAWN]
+    OfferStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, DECLINED, EXPIRED, REVOKED]
+    BookingStatus:
+      type: string
+      enum: [CONFIRMED, CHECKED_IN, COMPLETED, CANCELLED_BY_WORKER, CANCELLED_BY_BUSINESS, NO_SHOW]
+
+    ErrorResponse:
       type: object
-      required: [title, category, price_paise, stock]
+      required: [error]
       properties:
-        title: { type: string, maxLength: 200 }
-        description: { type: string }
-        category:
+        error:
           type: string
-          enum: [Electronics, Fashion, Home & Kitchen, Books, Beauty, Sports, Toys, Grocery]
-        price_paise: { type: integer, minimum: 0, description: Price in paise }
-        stock: { type: integer, minimum: 0 }
-        attributes: { type: object }
+        code:
+          type: string
+          example: VALIDATION_ERROR
+        details:
+          type: object
+          additionalProperties: true
+
+    BusinessProfile:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        businessName: { type: string }
+        businessType: { type: string }
+        address: { type: string }
+        city: { type: string }
+        area: { type: string }
+        latitude: { type: number, nullable: true }
+        longitude: { type: number, nullable: true }
+        gstOrRegNumber: { type: string, nullable: true }
+        verificationStatus: { $ref: "#/components/schemas/VerificationStatus" }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    WorkerProfile:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        skills:
+          type: array
+          items: { type: string }
+        bio: { type: string, nullable: true }
+        preferredArea: { type: string, nullable: true }
+        city: { type: string }
+        latitude: { type: number, nullable: true }
+        longitude: { type: number, nullable: true }
+        isAvailable: { type: boolean }
+        rating: { type: number }
+        completedJobs: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    SanitizedUser:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string, format: email, nullable: true }
+        phone: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        status: { $ref: "#/components/schemas/AccountStatus" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        businessProfile:
+          allOf:
+            - $ref: "#/components/schemas/BusinessProfile"
+          nullable: true
+        workerProfile:
+          allOf:
+            - $ref: "#/components/schemas/WorkerProfile"
+          nullable: true
+
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        title: { type: string }
+        message: { type: string }
+        type: { type: string }
+        isRead: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    Shift:
+      type: object
+      properties:
+        id: { type: string }
+        businessId: { type: string }
+        title: { type: string }
+        description: { type: string }
+        requiredSkills:
+          type: array
+          items: { type: string }
+        locationAddress: { type: string }
+        area: { type: string }
+        latitude: { type: number, nullable: true }
+        longitude: { type: number, nullable: true }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        hourlyRate: { type: string, description: "Decimal string (INR)" }
+        capacity: { type: integer }
+        bookedCount: { type: integer }
+        status: { $ref: "#/components/schemas/ShiftStatus" }
+        aiDraftUsed: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Application:
+      type: object
+      properties:
+        id: { type: string }
+        shiftId: { type: string }
+        workerId: { type: string }
+        status: { $ref: "#/components/schemas/ApplicationStatus" }
+        aiMatchReason: { type: string, nullable: true }
+        aiMatchScore: { type: number, nullable: true }
+        appliedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    Offer:
+      type: object
+      properties:
+        id: { type: string }
+        shiftId: { type: string }
+        workerId: { type: string }
+        agreedRate: { type: string, description: "Decimal string (INR)" }
+        termsVersion: { type: string }
+        isRescue: { type: boolean }
+        status: { $ref: "#/components/schemas/OfferStatus" }
+        expiresAt: { type: string, format: date-time }
+        respondedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    AttendanceRecord:
+      type: object
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        checkInAt: { type: string, format: date-time, nullable: true }
+        checkOutAt: { type: string, format: date-time, nullable: true }
+        scheduledHours: { type: string }
+        extraHoursProposed: { type: string }
+        extraHoursApproved: { type: boolean }
+        verifiedByOtp: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+
+    EarningsRecord:
+      type: object
+      properties:
+        id: { type: string }
+        bookingId: { type: string }
+        baseAmount: { type: string }
+        extraAmount: { type: string }
+        totalAmount: { type: string }
+        currency: { type: string, example: INR }
+        isSimulated: { type: boolean }
+        recordedAt: { type: string, format: date-time }
+
+    Booking:
+      type: object
+      properties:
+        id: { type: string }
+        shiftId: { type: string }
+        workerId: { type: string }
+        sourceOfferId: { type: string }
+        status: { $ref: "#/components/schemas/BookingStatus" }
+        checkInOtp: { type: string }
+        confirmedAt: { type: string, format: date-time }
+        cancelledAt: { type: string, format: date-time, nullable: true }
+        cancelReason: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        attendance:
+          allOf:
+            - $ref: "#/components/schemas/AttendanceRecord"
+          nullable: true
+        earnings:
+          allOf:
+            - $ref: "#/components/schemas/EarningsRecord"
+          nullable: true
+
+    WorkerRegisterRequest:
+      type: object
+      required: [role, name, phone, password]
+      properties:
+        role:
+          type: string
+          enum: [WORKER]
+        name: { type: string, minLength: 2, maxLength: 100 }
+        phone: { type: string, minLength: 8, maxLength: 20 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 6, maxLength: 128 }
+        skills:
+          type: array
+          items: { type: string }
+        bio: { type: string, maxLength: 500 }
+        preferredArea: { type: string, maxLength: 100 }
+        city: { type: string, minLength: 2, maxLength: 80, default: Ahmedabad }
+
+    BusinessRegisterRequest:
+      type: object
+      required: [role, name, phone, password, businessName, businessType, address, area]
+      properties:
+        role:
+          type: string
+          enum: [BUSINESS]
+        name: { type: string, minLength: 2, maxLength: 100 }
+        phone: { type: string, minLength: 8, maxLength: 20 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 6, maxLength: 128 }
+        businessName: { type: string, minLength: 2, maxLength: 120 }
+        businessType: { type: string, minLength: 2, maxLength: 80 }
+        address: { type: string, minLength: 4, maxLength: 250 }
+        city: { type: string, minLength: 2, maxLength: 80, default: Ahmedabad }
+        area: { type: string, minLength: 2, maxLength: 100 }
+        gstOrRegNumber: { type: string, maxLength: 50 }
+
+    CreateShiftRequest:
+      type: object
+      required: [title, description, requiredSkills, locationAddress, area, startAt, endAt, hourlyRate, capacity]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 140 }
+        description: { type: string, minLength: 10, maxLength: 2000 }
+        requiredSkills:
+          type: array
+          minItems: 1
+          items: { type: string }
+        locationAddress: { type: string, minLength: 5, maxLength: 300 }
+        area: { type: string, minLength: 2, maxLength: 100 }
+        latitude: { type: number, nullable: true }
+        longitude: { type: number, nullable: true }
+        startAt: { type: string, format: date-time }
+        endAt: { type: string, format: date-time }
+        hourlyRate: { type: number, minimum: 0.01, maximum: 100000 }
+        capacity: { type: integer, minimum: 1, maximum: 100 }
+        aiDraftUsed: { type: boolean, default: false }
+
+paths:
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new worker or business account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/WorkerRegisterRequest"
+                - $ref: "#/components/schemas/BusinessRegisterRequest"
+              discriminator:
+                propertyName: role
+      responses:
+        "201":
+          description: Account created and session cookie set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/SanitizedUser" }
+        "400":
+          description: Invalid registration payload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Account with phone or email already exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Log in with phone or email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier, password]
+              properties:
+                identifier:
+                  type: string
+                  description: Phone number or email address (also accepts `email` or `phone` keys)
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Login successful and session cookie set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/SanitizedUser" }
+        "400":
+          description: Invalid login payload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Account suspended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Clear the session cookie and log out
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean, example: true }
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get the authenticated user and recent notifications
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Current authenticated user and notifications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/SanitizedUser" }
+                  unreadNotificationsCount: { type: integer }
+                  notifications:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/dashboard/summary:
+    get:
+      tags: [Dashboard]
+      summary: Get role-specific dashboard summary (WORKER, BUSINESS, or ADMIN)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Role-specific dashboard payload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  role: { $ref: "#/components/schemas/Role" }
+                additionalProperties: true
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Suspended or forbidden role
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Profile not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/ai/job-description:
+    post:
+      tags: [AI]
+      summary: Generate a shift description and required skills draft (BUSINESS only)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, businessType, area, hourlyRate, durationHours]
+              properties:
+                title: { type: string, minLength: 2, maxLength: 120 }
+                businessType: { type: string, minLength: 2, maxLength: 80 }
+                area: { type: string, minLength: 2, maxLength: 100 }
+                hourlyRate: { type: number, minimum: 0.01, maximum: 100000 }
+                durationHours: { type: number, minimum: 0.01, maximum: 24 }
+                notes: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Generated shift description and suggested skills
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  description: { type: string }
+                  requiredSkills:
+                    type: array
+                    items: { type: string }
+                  usedFallback: { type: boolean }
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Business role required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/shifts:
+    get:
+      tags: [Shifts]
+      summary: List open and rescue-active shifts (enriched with match scores for authenticated workers)
+      parameters:
+        - in: query
+          name: area
+          schema: { type: string }
+        - in: query
+          name: skill
+          schema: { type: string }
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          description: List of matching shifts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shifts:
+                    type: array
+                    items: { $ref: "#/components/schemas/Shift" }
+        "500":
+          description: Server error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+    post:
+      tags: [Shifts]
+      summary: Create a new shift (verified BUSINESS only)
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateShiftRequest" }
+      responses:
+        "201":
+          description: Shift created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shift: { $ref: "#/components/schemas/Shift" }
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Business not verified or forbidden role
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/shifts/{id}:
+    get:
+      tags: [Shifts]
+      summary: Get shift details (includes role-scoped applications, offers, and bookings when authenticated)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Shift details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shift: { $ref: "#/components/schemas/Shift" }
+                additionalProperties: true
+        "404":
+          description: Shift not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/shifts/{id}/apply:
+    post:
+      tags: [Shifts]
+      summary: Apply to an open shift with AI/deterministic match scoring (WORKER only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Application submitted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  application: { $ref: "#/components/schemas/Application" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Worker role required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Shift or worker profile not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Shift not open or already applied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/shifts/{id}/offers:
+    post:
+      tags: [Shifts]
+      summary: Send a time-limited shift offer to a worker (owning BUSINESS only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workerId]
+              properties:
+                workerId: { type: string }
+                expiresInMinutes: { type: integer, minimum: 5, maximum: 1440, default: 30 }
+                isRescue: { type: boolean, default: false }
+      responses:
+        "201":
+          description: Offer created and notification sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offer: { $ref: "#/components/schemas/Offer" }
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Shift or worker not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Shift not open, full, or active offer already pending
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/worker/offers:
+    get:
+      tags: [Worker]
+      summary: List offers received by the authenticated worker (WORKER only)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: List of worker offers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offers:
+                    type: array
+                    items: { $ref: "#/components/schemas/Offer" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Worker role required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/offers/{id}/accept:
+    post:
+      tags: [Offers]
+      summary: Atomically accept an offer and confirm a booking with row-level locks (WORKER only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "201":
+          description: Booking confirmed with 6-digit check-in OTP and attendance record
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking: { $ref: "#/components/schemas/Booking" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Offer does not belong to worker
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Offer or shift not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Offer expired/not pending, shift full/closed, or overlapping booking conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/bookings/{id}/cancel:
+    post:
+      tags: [Bookings]
+      summary: Cancel a confirmed booking and trigger emergency rescue offers if shift is upcoming (WORKER or BUSINESS owner)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cancelReason: { type: string, minLength: 2, maxLength: 400 }
+      responses:
+        "200":
+          description: Booking cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking: { $ref: "#/components/schemas/Booking" }
+                  rescueOffersSent: { type: integer }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Booking not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Booking is not in CONFIRMED status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/bookings/{id}/check-in:
+    post:
+      tags: [Bookings]
+      summary: Verify 6-digit OTP and check in to a confirmed booking (WORKER owner only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [otp]
+              properties:
+                otp: { type: string, minLength: 6, maxLength: 6 }
+      responses:
+        "200":
+          description: Checked in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking: { $ref: "#/components/schemas/Booking" }
+        "400":
+          description: Validation error or invalid OTP
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Booking not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Booking is not in CONFIRMED status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/bookings/{id}/check-out:
+    post:
+      tags: [Bookings]
+      summary: Check out of a checked-in booking and record simulated INR earnings (WORKER owner only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Booking completed and earnings recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  booking: { $ref: "#/components/schemas/Booking" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Booking not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Booking is not in CHECKED_IN status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/bookings/{id}/extra-hours:
+    post:
+      tags: [Bookings]
+      summary: Propose extra hours (BUSINESS owner) or approve proposed extra hours (WORKER owner)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [extraHoursProposed]
+                  properties:
+                    extraHoursProposed:
+                      type: number
+                      minimum: 0.5
+                      maximum: 4
+                - type: object
+                  required: [approve]
+                  properties:
+                    approve:
+                      type: boolean
+                      enum: [true]
+      responses:
+        "200":
+          description: Extra hours proposed or approved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  attendance: { $ref: "#/components/schemas/AttendanceRecord" }
+                  earnings:
+                    allOf:
+                      - $ref: "#/components/schemas/EarningsRecord"
+                    nullable: true
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Booking or attendance record not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "409":
+          description: Invalid booking status or no extra hours proposed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/admin/overview:
+    get:
+      tags: [Admin]
+      summary: Get platform-wide admin overview, pending businesses, active/rescue shifts, and audit logs (ADMIN only)
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Admin overview data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pendingBusinesses:
+                    type: array
+                    items: { $ref: "#/components/schemas/BusinessProfile" }
+                  allBusinesses:
+                    type: array
+                    items: { $ref: "#/components/schemas/BusinessProfile" }
+                  activeShifts:
+                    type: array
+                    items: { $ref: "#/components/schemas/Shift" }
+                  rescueActiveShifts:
+                    type: array
+                    items: { $ref: "#/components/schemas/Shift" }
+                  totalBookings: { type: integer }
+                  recentAuditLogs:
+                    type: array
+                    items: { type: object }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Admin role required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/admin/businesses/{id}/verify:
+    patch:
+      tags: [Admin]
+      summary: Verify or reject a business profile (ADMIN only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verificationStatus]
+              properties:
+                verificationStatus:
+                  type: string
+                  enum: [VERIFIED, REJECTED]
+      responses:
+        "200":
+          description: Business verification status updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  businessProfile: { $ref: "#/components/schemas/BusinessProfile" }
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "403":
+          description: Admin role required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: Business profile not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
+  /api/dev/seed:
+    post:
+      tags: [Dev]
+      summary: Seed demo Ahmedabad accounts and sample shifts if no admin exists
+      responses:
+        "200":
+          description: Demo workspace already seeded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alreadySeeded: { type: boolean }
+                  seeded: { type: boolean }
+                  message: { type: string }
+                  credentials: { type: object }
+        "201":
+          description: Demo accounts and shifts created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alreadySeeded: { type: boolean }
+                  seeded: { type: boolean }
+                  message: { type: string }
+                  credentials: { type: object }
+        "500":
+          description: Seed error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
