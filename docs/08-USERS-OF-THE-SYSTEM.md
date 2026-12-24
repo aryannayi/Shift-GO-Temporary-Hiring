@@ -4,38 +4,40 @@
 
 | Role | Who they are | What they mainly do |
 |---|---|---|
-| **Guest** | A visitor who is not logged in | Browse and search products; register or log in |
-| **Customer** | A registered buyer | Maintain a cart, place and pay for orders, and track them |
-| **Seller** | An approved store owner | Manage products, get category suggestions, fulfil order items, view store reports |
-| **Admin** | A platform administrator | Approve sellers, oversee all orders, and view management reports |
+| **Guest** | Unauthenticated visitor | View the landing page, browse open shifts (`GET /api/shifts`), and register or log in |
+| **Worker** | Registered temporary staff (`Role.WORKER`) | Browse matched shifts, apply, accept time-limited offers, check in via 6-digit OTP, approve extra hours, check out, and track simulated INR earnings |
+| **Business** | Local establishment manager (`Role.BUSINESS`) | Register a business profile, draft and publish shifts (once `VERIFIED`), review ranked applicants, send offers, propose extra hours, and monitor rescue outreach |
+| **Admin** | Platform operator (`Role.ADMIN`) | Verify or reject pending businesses, oversee active and `RESCUE_ACTIVE` shifts, and inspect the `AuditLog` trail |
 
-A person registers either as a customer or as a seller. A seller account is not allowed to list products until an administrator approves it. Administrator accounts are created by the platform owner and cannot be self-registered.
+A user registers via `/register` as either `WORKER` or `BUSINESS`. New `BUSINESS` accounts start with `verificationStatus = PENDING` and cannot publish shifts until an `ADMIN` sets their status to `VERIFIED`. `ADMIN` accounts are provisioned via seeding (`POST /api/dev/seed`) or direct database setup and cannot be self-registered.
 
 ## 8.2 Permissions Matrix
 
-| Action | Guest | Customer | Seller | Admin |
-|---|:-:|:-:|:-:|:-:|
-| Browse and search products | ✔ | ✔ | ✔ | ✔ |
-| Register and log in | ✔ | | | |
-| Manage cart | | ✔ | | |
-| Place an order and pay | | ✔ | | |
-| View own orders | | ✔ | | |
-| Add, edit, delete own products | | | ✔ | |
-| Get category suggestions | | | ✔ | |
-| Update fulfilment status of own items | | | ✔ | |
-| View own store reports | | | ✔ | |
-| Approve or reject sellers | | | | ✔ |
-| View all orders | | | | ✔ |
-| View platform-wide MIS reports | | | | ✔ |
+| Action | Guest | Worker | Business (Pending) | Business (Verified) | Admin |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Browse open & rescue shifts (`GET /api/shifts`) | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Register or log in | ✔ | | | | |
+| View own profile & notifications (`GET /api/auth/me`) | | ✔ | ✔ | ✔ | ✔ |
+| Apply to open shifts (`POST /api/shifts/[id]/apply`) | | ✔ | | | |
+| View & accept time-limited offers | | ✔ | | | |
+| Check in with 6-digit OTP & check out | | ✔ | | | |
+| Approve proposed extra hours | | ✔ | | | |
+| Draft shift descriptions with AI (`POST /api/ai/job-description`) | | | ✔ | ✔ | |
+| Publish shifts (`POST /api/shifts`) | | | | ✔ | |
+| Send shift offers to workers (`POST /api/shifts/[id]/offers`) | | | | ✔ | |
+| Propose extra hours on own shift bookings | | | | ✔ | |
+| Cancel own confirmed booking (triggers rescue if upcoming) | | ✔ | | ✔ | |
+| Verify or reject businesses (`PATCH /api/admin/businesses/[id]/verify`) | | | | | ✔ |
+| View platform overview & audit logs (`GET /api/admin/overview`) | | | | | ✔ |
 
 ## 8.3 User Characteristics
 
 | Role | Technical skill expected | Typical usage |
 |---|---|---|
-| Guest and Customer | Basic: comfortable with online shopping | Short, frequent sessions, often on a mobile phone |
-| Seller | Basic to moderate: can fill forms and read tables | Regular sessions on desktop or mobile to manage listings and orders |
-| Admin | Moderate: understands reports and approval workflows | Occasional sessions on desktop |
+| **Guest & Worker** | Basic smartphone/web literacy | Frequent short sessions on mobile or desktop to find shifts, accept offers, and enter check-in OTPs |
+| **Business** | Basic to moderate | Regular sessions on desktop or tablet to post shifts, review match scores, and manage attendance |
+| **Admin** | Moderate | Periodic oversight sessions on desktop to verify businesses and inspect audit logs |
 
 ## 8.4 How Users Access the System
 
-All users access ShopSphere through a web browser; no installation is needed. Customers and sellers use the same login page and are taken to different screens according to their role (see section 12). Administrators use the same page and are taken to the dashboard.
+All users access ShiftGo through a web browser at `/` (`src/app/page.tsx`). Authentication uses a shared login page (`/login`) and registration page (`/register`). Once authenticated, `src/middleware.ts` routes and restricts each user to their role-specific workspace (`/worker`, `/business`, or `/admin`).

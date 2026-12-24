@@ -2,52 +2,48 @@
 
 ## 9.1 System Architecture
 
-![ShopSphere system architecture diagram](diagrams/architecture.png)
+![ShiftGo system architecture diagram](diagrams/architecture.png)
 
-ShopSphere is a monolithic backend that serves a REST API to a separate single-page React frontend. The reasoning for choosing a monolith is recorded in ADR-001 (section 9.3).
+ShiftGo is a unified full-stack Next.js (App Router) application backed by Neon Serverless PostgreSQL and the Google Gemini API.
 
 | Component | Responsibility |
 |---|---|
-| **React SPA** | The user interface for all roles; talks to the backend over HTTPS using a JWT |
-| **Express API** | Receives requests and returns JSON responses |
-| **Auth middleware** | Verifies the token and checks the user's role before any controller runs |
-| **Controllers** | Business logic for each module (auth, sellers, products, cart, orders, payments, reports) |
-| **PostgreSQL** | Stores all persistent data; provides the transactions that protect stock |
-| **Razorpay API** | External payment gateway; sends a signed webhook when a payment succeeds or fails |
-| **Category model** | Suggests product categories; runs inside the API process (ADR-005), not as a separate service |
-| **Background job** | Periodically expires unpaid orders and returns their stock (ADR-003) |
+| **Next.js App Router UI (`src/app/`)** | Renders the landing page, `/login`, `/register`, and role-specific dashboards (`/worker`, `/business`, `/admin`) |
+| **Edge Middleware (`src/middleware.ts`)** | Verifies the `shiftgo_token` JWT cookie on `/worker`, `/business`, and `/admin` routes and enforces role isolation |
+| **API Route Handlers (`src/app/api/`)** | Exposes 19 REST endpoints for auth, shifts, applications, offers, bookings, attendance, AI drafting, and admin oversight |
+| **Shared Domain Libraries (`src/lib/`)** | Centralises auth/JWT (`auth.ts`, `jwt.ts`), error handling & OTP (`api.ts`), audit/notifications (`audit.ts`), AI (`ai.ts`), and Prisma client (`prisma.ts`) |
+| **Neon PostgreSQL + Prisma 7** | Stores all relational data and executes ACID transactions with `SELECT ... FOR UPDATE` row-level locks |
+| **Google Gemini API (`@google/genai`)** | Generates shift descriptions (`gemini-2.5-flash`) and 2-sentence worker match explanations with deterministic fallbacks |
 
-## 9.2 Machine Learning Pipeline
+## 9.2 AI Assistance Pipeline
 
-![Machine learning pipeline diagram](diagrams/ml-pipeline.png)
+![ShiftGo AI assistance pipeline diagram](diagrams/ai-pipeline.png)
 
-The full path from raw data to a suggestion shown to a seller. Everything up to the export step happens offline in the `ml/` folder; everything after it is part of the running backend. Each step is explained in section 6.10 ([`06-MODULES-OF-THE-SYSTEM.md`](06-MODULES-OF-THE-SYSTEM.md)).
+ShiftGo invokes `gemini-2.5-flash` on demand for shift drafting and match explanations, falling back automatically to deterministic templates and scoring in `src/lib/ai.ts` if `GEMINI_API_KEY` is absent or an 8-second timeout is exceeded (see section 6.10).
 
 ## 9.3 Key Design Decisions
 
-Each decision is recorded with what was decided, why, and the trade-off that was accepted.
+### ADR-001: Unified Next.js Full-Stack Monolith over Separate Frontend/Backend Services
+**Decision:** Build both the React UI and REST API inside a single Next.js 16 App Router codebase (`src/app/` and `src/app/api/`).
+**Why:** A single TypeScript project allows Zod schemas, Prisma types, and auth helpers (`src/lib/`) to be shared directly without duplicate type definitions, CORS configuration, or managing two separate deployments.
+**Trade-off accepted:** API and UI scale together as one deployment unit; acceptable for a capstone-scale workforce platform.
 
-### ADR-001: Monolith over microservices
-**Decision:** Single Express application, not split into separate services (e.g. auth-service, order-service, product-service).
-**Why:** At this scale (three roles, seven database tables), microservices would add deployment and inter-service communication overhead without a corresponding benefit — there's no independent team ownership or scaling need per domain. A modular folder structure (`routes/`, `controllers/`, `models/` per domain) keeps the codebase organised without paying the operational cost of distributed systems.
-**Trade-off accepted:** If seller-side traffic ever needed to scale independently of customer-side browsing traffic, this would require refactoring later. Acceptable for the project's scope.
+### ADR-002: PostgreSQL Row-Level Locks (`SELECT ... FOR UPDATE`) for Offer Acceptance
+**Decision:** `POST /api/offers/[id]/accept` executes inside `prisma.$transaction` and locks both the `Offer` and `Shift` rows with `SELECT ... FOR UPDATE` before checking capacity and overlapping bookings.
+**Why:** Prevents race conditions where two workers accept the last slot of a shift simultaneously or where a worker double-books overlapping shift windows.
+**Trade-off accepted:** Slightly higher lock contention on popular shifts during peak acceptance, which is negligible at local-market concurrency.
 
-### ADR-002: Multi-seller orders as a single Order with per-seller sub-orders
-**Decision:** A customer's checkout across multiple sellers creates one `orders` row (representing the checkout transaction) with multiple `order_items` rows, each referencing the seller via the product. Sellers query their own items via a join rather than the system creating separate order records per seller.
-**Why:** Keeps a single payment transaction and a single order confirmation from the customer's point of view, matching real checkout UX, while still letting each seller see only their own items.
-**Trade-off accepted:** Per-seller order status (e.g. one seller ships, another delays) has to be tracked at the `order_items` level rather than the `orders` level — see section 11.3.6 ([11-DATABASE-DESIGN.md](11-DATABASE-DESIGN.md)).
+### ADR-003: HTTP-Only JWT Session Cookies (`jose`) over LocalStorage Bearer Tokens
+**Decision:** Store HS256 JWTs in an `httpOnly`, `sameSite: "lax"` cookie (`shiftgo_token`) verified by `jose`.
+**Why:** Protects session tokens from client-side XSS extraction and enables `src/middleware.ts` (Edge-compatible) to guard `/worker`, `/business`, and `/admin` routes before page rendering.
+**Trade-off accepted:** Immediate server-side token revocation requires either short token lifetimes or a blocklist; mitigated by checking `AccountStatus.SUSPENDED` in `requireRole()` on every API call.
 
-### ADR-003: Stock decrement at order placement, not at payment confirmation
-**Decision:** Product stock is decremented when the order is placed (cart → order), before payment confirmation, with a background job to release stock if payment isn't confirmed within 15 minutes.
-**Why:** Prevents two customers from simultaneously "winning" the last unit of a product while payment is pending. Considered decrementing only after payment webhook confirmation, but that allows overselling during the payment window.
-**Trade-off accepted:** Requires a cleanup job (`releaseExpiredOrders`) and adds a bit of complexity around order status transitions (`pending_payment → confirmed` / `pending_payment → expired`).
+### ADR-004: Automated Emergency Rescue on Upcoming Booking Cancellation
+**Decision:** Cancelling a `CONFIRMED` booking whose shift has not ended (`shift.endAt > now`) automatically sets `Shift.status = RESCUE_ACTIVE` and dispatches 15-minute `isRescue` offers to up to 3 eligible workers.
+**Why:** Eliminates manual phone-tree scrambling when a worker cancels shortly before a shift starts.
+**Trade-off accepted:** Candidate selection currently uses area/skill matching and rating/completed-job sorting inside the cancellation transaction rather than an external background queue.
 
-### ADR-004: JWT access + refresh tokens over session cookies
-**Decision:** Stateless JWT pair instead of server-side sessions.
-**Why:** See the technology justification in section 4.1 ([04-TOOLS-AND-TECHNOLOGY.md](04-TOOLS-AND-TECHNOLOGY.md)). Also avoids needing a session store (Redis) for a project of this size.
-**Trade-off accepted:** Token revocation (e.g. force logout on password change) is harder than with server-side sessions; mitigated with a short (15 min) access token lifetime.
-
-### ADR-005: Category-suggestion model runs inside the Express API, not as a separate ML service
-**Decision:** The trained classifier is exported to a JSON file (vocabulary, IDF values, weights) and evaluated in plain TypeScript inside the existing backend process.
-**Why:** The model is a TF-IDF + logistic regression classifier, which reduces to a table of weights, so running it in-process is straightforward and takes a few milliseconds. It avoids a second deployable service, a Python runtime in production, and a network hop on every listing. This is consistent with ADR-001 (keep operational complexity low for a project of this size). See section 6.10.3 ([06-MODULES-OF-THE-SYSTEM.md](06-MODULES-OF-THE-SYSTEM.md)) for how the model was chosen.
-**Trade-off accepted:** Training happens in Python but inference runs in TypeScript, so the two tokenizers could drift apart; this is guarded by a parity test (see section 14.3.2, [14-CONCLUSION-AND-FUTURE-SCOPE.md](14-CONCLUSION-AND-FUTURE-SCOPE.md)). Swapping in a heavier model later (e.g. a transformer) would force a separate ML service.
+### ADR-005: Gemini AI with 8-Second Timeout and Deterministic Fallbacks
+**Decision:** Wrap all `gemini-2.5-flash` calls in an 8-second timeout and keep numeric match scoring (`0–100`) deterministic in `computeDeterministicMatchScore()`.
+**Why:** Guarantees predictable, explainable match scores and uninterrupted core shift workflows even without an API key or during external API latency spikes.
+**Trade-off accepted:** Fallback descriptions are template-based and less tailored than live LLM outputs.
