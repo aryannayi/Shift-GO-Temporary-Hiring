@@ -1,155 +1,110 @@
 # 13. MIS Reports Design
 
-Management Information System (MIS) reports turn the data stored by the application into summaries that help administrators and sellers make decisions. This section describes the design of each report: its purpose, inputs, source data, layout, and output.
+Management Information System (MIS) reports aggregate operational data from ShiftGo's PostgreSQL tables to support Admin oversight, Business workforce planning, and Worker earnings reconciliation.
 
-> **Sample document.** The figures shown in the sample layouts are illustrative.
+> **Note:** The numerical rows below are illustrative sample layouts demonstrating the report structure over ShiftGo's actual schema (`prisma/schema.prisma`).
 
 ## 13.1 Report Catalogue
 
-| ID | Report | Main user | Purpose |
+| ID | Report | Primary user | Purpose |
 |---|---|---|---|
-| R1 | Sales Summary | Admin (Seller: own store) | Track revenue and order volume over time |
-| R2 | Seller Performance | Admin | Compare sellers on sales and fulfilment quality |
-| R3 | Inventory and Low Stock | Admin (Seller: own products) | Find products that are out of stock or running low |
-| R4 | Order Status | Admin | See how many orders are in each state and spot stuck orders |
-| R5 | Payment Reconciliation | Admin | Check that payments and orders agree |
+| R1 | Shift Fill & Capacity Summary | Admin, Business (own shifts) | Track open, filled, completed, and rescue-active shifts over time |
+| R2 | Business Verification & Activity | Admin | Monitor `PENDING`, `VERIFIED`, and `REJECTED` businesses and shift volume |
+| R3 | Attendance & Extra Hours Reconciliation | Admin, Business (own shifts) | Audit OTP-verified check-ins, scheduled hours, and approved extra hours |
+| R4 | Simulated Payouts & Worker Earnings | Admin, Worker (own earnings), Business (own payouts) | Reconcile `EarningsRecord` (`baseAmount`, `extraAmount`, `totalAmount` in INR) |
+| R5 | Cancellation & Emergency Rescue Log | Admin | Track `CANCELLED_BY_WORKER` / `CANCELLED_BY_BUSINESS` bookings and `isRescue` offer recovery |
 
 ## 13.2 Common Design Standards
 
 | Aspect | Standard |
 |---|---|
-| Access | Admin reports are available only to administrators. Seller versions of R1 and R3 are automatically limited to the seller's own products. |
-| Filters | Every report has a date range (default: last 7 days). Other filters are listed per report. |
-| Revenue rule | Revenue counts only orders in the `confirmed` or `completed` state. Expired and unpaid orders are excluded. |
-| Amounts | Shown in rupees with thousands separators; stored in the database as integer paise. |
-| Output | On-screen table with 25 rows per page, a totals row, and a CSV export. The browser's print option produces a PDF. |
-| Generation | Produced on demand by a database query; no separate data warehouse is needed at this scale. |
-| Footer | Each report shows the filters used and the date and time it was generated. |
+| Access control | Admin reports cover all entities; Business and Worker views are scoped strictly to `businessId` or `workerId`. |
+| Currency & payout rule | All amounts are reported in `INR` from `EarningsRecord` where `Booking.status = COMPLETED` (`isSimulated = true`). |
+| Date range | Filterable by `startAt` / `recordedAt` date range (default: last 7 days). |
+| Current data sources | Core aggregates are served via `GET /api/dashboard/summary` and `GET /api/admin/overview`, backed by Prisma queries on `Shift`, `Booking`, `AttendanceRecord`, `EarningsRecord`, and `AuditLog`. |
 
-## 13.3 R1: Sales Summary Report
+## 13.3 R1: Shift Fill & Capacity Summary
 
 | Item | Design |
 |---|---|
-| Purpose | Show revenue, order count, and average order value over a period |
-| Users | Admin; Seller (own store only) |
-| Input parameters | Date range, group by (day, week, or month), category (optional), seller (Admin only, optional) |
-| Source tables | `orders`, `order_items`, `products` |
-| Grouping | By the chosen period |
-| Sorting | By date, oldest first |
-| Endpoints | `GET /admin/reports/sales`, `GET /seller/reports/sales` |
+| Purpose | Measure shift demand, capacity fill rate, and rescue activations by area |
+| Users | Admin; Business (scoped to `businessId`) |
+| Parameters | Date range (`startAt`), `area`, `ShiftStatus` |
+| Source tables | `Shift`, `BusinessProfile` |
 
 **Sample layout**
 
-| Date | Orders | Items Sold | Gross Revenue (Rs.) | Average Order Value (Rs.) |
-|---|--:|--:|--:|--:|
-| 01 Oct 2026 | 42 | 96 | 58,400 | 1,390 |
-| 02 Oct 2026 | 38 | 81 | 49,740 | 1,309 |
-| 03 Oct 2026 | 51 | 118 | 71,260 | 1,397 |
-| 04 Oct 2026 | 47 | 104 | 64,880 | 1,380 |
-| **Total** | **178** | **399** | **244,280** | **1,372** |
-
-**Source query (simplified)**
-
-```sql
-SELECT date_trunc('day', o.created_at)::date          AS day,
-       COUNT(DISTINCT o.id)                           AS orders,
-       SUM(oi.quantity)                               AS items_sold,
-       SUM(oi.quantity * oi.price_at_purchase_paise) / 100.0 AS revenue
-FROM orders o
-JOIN order_items oi ON oi.order_id = o.id
-WHERE o.status IN ('confirmed', 'completed')
-  AND o.created_at >= $1 AND o.created_at < $2
-GROUP BY day
-ORDER BY day;
-```
-
-## 13.4 R2: Seller Performance Report
-
-| Item | Design |
-|---|---|
-| Purpose | Compare sellers on revenue and on how reliably they fulfil orders |
-| Users | Admin |
-| Input parameters | Date range, minimum number of items sold (optional) |
-| Source tables | `sellers`, `products`, `order_items`, `orders` |
-| Grouping | By seller |
-| Sorting | By revenue, highest first |
-| Endpoint | `GET /admin/reports/seller-performance` |
-
-**Sample layout**
-
-| Store | Products Listed | Items Sold | Revenue (Rs.) | Fulfilment Rate | Average Days to Ship |
+| Area | Shifts Posted | Total Capacity | Booked Slots | Fill Rate | Rescue Triggered |
 |---|--:|--:|--:|--:|--:|
-| GadgetHub | 58 | 171 | 312,900 | 91% | 2.4 |
-| HomeNest | 34 | 212 | 145,600 | 96% | 1.8 |
-| SpiceRoute Foods | 27 | 305 | 88,450 | 98% | 1.2 |
-| StyleLoom | 41 | 94 | 61,300 | 84% | 3.1 |
+| Navrangpura | 12 | 20 | 18 | 90% | 2 |
+| Satellite | 9 | 16 | 15 | 94% | 1 |
+| Vastrapur | 6 | 10 | 8 | 80% | 0 |
+| **Total** | **27** | **46** | **41** | **89%** | **3** |
 
-*Fulfilment rate = items delivered divided by items sold in the period. Average days to ship = the average of `order_items.shipped_at` minus `orders.created_at` for items shipped in the period.*
-
-## 13.5 R3: Inventory and Low Stock Report
+## 13.4 R2: Business Verification & Activity
 
 | Item | Design |
 |---|---|
-| Purpose | Identify products that are out of stock or below a stock threshold |
-| Users | Admin; Seller (own products only) |
-| Input parameters | Category (optional), seller (Admin only, optional), stock threshold (default 10), status (optional) |
-| Source tables | `products`, `sellers` |
-| Sorting | By stock, lowest first |
-| Endpoints | `GET /admin/reports/inventory`, `GET /seller/reports/inventory` |
+| Purpose | Track business onboarding turnaround and active shift posting |
+| Users | Admin (`GET /api/admin/overview`) |
+| Parameters | `VerificationStatus` (`PENDING`, `VERIFIED`, `REJECTED`), `city` |
+| Source tables | `BusinessProfile`, `User`, `Shift` |
 
 **Sample layout**
 
-| Product | Seller | Category | Stock | Status |
-|---|---|---|--:|---|
-| Steel Water Bottle 1L | HomeNest | Home & Kitchen | 0 | Out of stock |
-| Cast Iron Kadai 3L | KitchenKing | Home & Kitchen | 4 | Low |
-| USB-C Fast Charger 65W | GadgetHub | Electronics | 7 | Low |
-| Masala Tea 250g | SpiceRoute Foods | Grocery | 9 | Low |
-| Non-Stick Frying Pan 28cm | HomeNest | Home & Kitchen | 40 | OK |
+| Business Name | Area | Verification Status | Verified At | Shifts Posted |
+|---|---|---|---|--:|
+| Brew & Bean Cafe | Navrangpura | VERIFIED | 2026-10-01 | 8 |
+| FreshMart Express | Satellite | VERIFIED | 2026-10-02 | 11 |
+| Urban Crust Bakery | Prahlad Nagar | PENDING | — | 0 |
 
-*Only active products are included (deleted products are excluded, section 11.6). Status is Out of stock at 0, Low at or below the threshold, and OK above it. The Low Stock card on the admin dashboard links to this report.*
-
-## 13.6 R4: Order Status Report
+## 13.5 R3: Attendance & Extra Hours Reconciliation
 
 | Item | Design |
 |---|---|
-| Purpose | Show how many orders are in each state and highlight orders stuck in `pending_payment` |
-| Users | Admin |
-| Input parameters | Date range |
-| Source tables | `orders` |
-| Grouping | By order status |
-| Endpoint | `GET /admin/reports/order-status` |
+| Purpose | Verify OTP-authenticated check-ins and extra-hour approvals before payout calculation |
+| Users | Admin; Business (own shifts) |
+| Parameters | Date range (`checkInAt`), `verifiedByOtp`, `extraHoursApproved` |
+| Source tables | `Booking`, `AttendanceRecord`, `Shift`, `WorkerProfile`, `User` |
 
 **Sample layout**
 
-| Order Status | Orders | Share of Orders | Total Value (Rs.) |
-|---|--:|--:|--:|
-| Completed | 117 | 60.6% | 160,680 |
-| Confirmed | 61 | 31.6% | 83,600 |
-| Pending payment | 6 | 3.1% | 8,120 |
-| Expired | 9 | 4.7% | 11,430 |
-| **Total** | **193** | **100.0%** | **263,830** |
+| Booking ID | Worker | Shift | OTP Verified | Scheduled Hrs | Extra Hrs (Approved) |
+|---|---|---|:-:|--:|--:|
+| `cm2...a1` | Kabir Desai | Morning Barista | Yes | 5.00 | 1.00 |
+| `cm2...b4` | Neha Parmar | Evening POS Cashier | Yes | 6.00 | 0.00 |
+| `cm2...c9` | Vikram Solanki | Express Restocking | Yes | 4.00 | 0.50 |
 
-*Completed and Confirmed together match the 178 orders and Rs. 244,280 shown in the Sales Summary sample (R1).*
-
-## 13.7 R5: Payment Reconciliation Report
+## 13.6 R4: Simulated Payouts & Worker Earnings
 
 | Item | Design |
 |---|---|
-| Purpose | Detect orders and payments that disagree, such as a confirmed payment on an order that was never confirmed |
-| Users | Admin |
-| Input parameters | Date range, payment status (optional), mismatches only (yes or no) |
-| Source tables | `payments`, `orders` |
-| Sorting | Mismatches first, then newest first |
-| Endpoint | `GET /admin/reports/payments` |
+| Purpose | Summarise simulated INR earnings across completed bookings |
+| Users | Admin; Worker (`earningsHistory` in `/api/dashboard/summary`); Business (`simulatedPayoutsIssued`) |
+| Parameters | Date range (`recordedAt`), `workerId` or `businessId` |
+| Source tables | `EarningsRecord`, `Booking`, `Shift`, `WorkerProfile` |
 
 **Sample layout**
 
-| Order | Gateway Payment ID | Order Amount (Rs.) | Paid Amount (Rs.) | Payment Status | Order Status | Flag |
-|---|---|--:|--:|---|---|---|
-| #D41E77 | pay_Nx90Lm | 1,899 | 1,899 | confirmed | pending_payment | **Check** |
-| #A3F1E9 | pay_Nx81Kq | 3,847 | 3,847 | confirmed | confirmed | OK |
-| #B7C204 | pay_Nx83Tz | 2,150 | 2,150 | confirmed | completed | OK |
-| #9D02B1 | none | 3,499 | none | pending | expired | OK (unpaid, stock restored) |
+| Worker | Completed Shifts | Base Amount (INR) | Extra Amount (INR) | Total Simulated (INR) |
+|---|--:|--:|--:|--:|
+| Kabir Desai | 4 | 4,400.00 | 220.00 | 4,620.00 |
+| Neha Parmar | 3 | 3,600.00 | 0.00 | 3,600.00 |
+| Ananya Joshi | 2 | 1,600.00 | 100.00 | 1,700.00 |
+| **Total** | **9** | **9,600.00** | **320.00** | **9,920.00** |
 
-*A row is flagged Check when the payment is confirmed but the order is not, or when the amounts differ.*
+## 13.7 R5: Cancellation & Emergency Rescue Log
+
+| Item | Design |
+|---|---|
+| Purpose | Audit cancellations and measure how effectively 15-minute rescue offers recover shifts |
+| Users | Admin (`recentAuditLogs` and `rescueActiveShifts` in `/api/admin/overview`) |
+| Parameters | Date range (`cancelledAt`), `BookingStatus` |
+| Source tables | `Booking`, `Offer`, `Shift`, `AuditLog` |
+
+**Sample layout**
+
+| Shift | Cancelled By | Cancel Reason | Rescue Offers Sent | Rescue Accepted |
+|---|---|---|--:|:-:|
+| Evening POS Cashier | WORKER | Medical emergency | 3 | Yes |
+| Morning Barista | WORKER | Transport delay | 3 | Pending |
