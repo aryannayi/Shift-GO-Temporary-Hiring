@@ -1,0 +1,264 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  WORKER
+  BUSINESS
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  PENDING
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ShiftStatus {
+  DRAFT
+  OPEN
+  FILLED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  RESCUE_ACTIVE
+}
+
+enum ApplicationStatus {
+  APPLIED
+  SHORTLISTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  REVOKED
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED_BY_WORKER
+  CANCELLED_BY_BUSINESS
+  NO_SHOW
+}
+
+model User {
+  id           String        @id @default(cuid())
+  name         String
+  email        String?       @unique
+  phone        String        @unique
+  passwordHash String
+  role         Role          @default(WORKER)
+  status       AccountStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  businessProfile BusinessProfile?
+  workerProfile   WorkerProfile?
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+}
+
+model BusinessProfile {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  businessName       String
+  businessType       String
+  address            String
+  city               String
+  area               String
+  latitude           Float?
+  longitude          Float?
+  gstOrRegNumber     String?
+  verificationStatus VerificationStatus @default(PENDING)
+  verifiedAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shifts Shift[]
+}
+
+model WorkerProfile {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  skills        String[]
+  bio           String?
+  preferredArea String?
+  city          String
+  latitude      Float?
+  longitude     Float?
+  isAvailable   Boolean  @default(true)
+  rating        Float    @default(0)
+  completedJobs Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications Application[]
+  offers       Offer[]
+  bookings     Booking[]
+}
+
+model Shift {
+  id              String      @id @default(cuid())
+  businessId      String
+  title           String
+  description     String
+  requiredSkills  String[]
+  locationAddress String
+  area            String
+  latitude        Float?
+  longitude       Float?
+  startAt         DateTime
+  endAt           DateTime
+  hourlyRate      Decimal     @db.Decimal(10, 2)
+  capacity        Int         @default(1)
+  bookedCount     Int         @default(0)
+  status          ShiftStatus @default(OPEN)
+  aiDraftUsed     Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  business     BusinessProfile @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  applications Application[]
+  offers       Offer[]
+  bookings     Booking[]
+
+  @@index([status, startAt])
+  @@index([businessId, status])
+}
+
+model Application {
+  id            String            @id @default(cuid())
+  shiftId       String
+  workerId      String
+  status        ApplicationStatus @default(APPLIED)
+  aiMatchReason String?
+  aiMatchScore  Float?
+  appliedAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  shift  Shift         @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  worker WorkerProfile @relation(fields: [workerId], references: [id], onDelete: Cascade)
+
+  @@unique([shiftId, workerId])
+  @@index([workerId, status])
+}
+
+model Offer {
+  id           String      @id @default(cuid())
+  shiftId      String
+  workerId     String
+  agreedRate   Decimal     @db.Decimal(10, 2)
+  termsVersion String      @default("v1")
+  isRescue     Boolean     @default(false)
+  status       OfferStatus @default(PENDING)
+  expiresAt    DateTime
+  respondedAt  DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  shift   Shift         @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  worker  WorkerProfile @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  booking Booking?
+
+  @@index([workerId, status])
+  @@index([shiftId, status])
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  shiftId       String
+  workerId      String
+  sourceOfferId String        @unique
+  status        BookingStatus @default(CONFIRMED)
+  checkInOtp    String
+  confirmedAt   DateTime      @default(now())
+  cancelledAt   DateTime?
+  cancelReason  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  shift       Shift             @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  worker      WorkerProfile     @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  sourceOffer Offer             @relation(fields: [sourceOfferId], references: [id], onDelete: Cascade)
+  attendance  AttendanceRecord?
+  earnings    EarningsRecord?
+
+  @@unique([shiftId, workerId])
+  @@index([workerId, status])
+}
+
+model AttendanceRecord {
+  id                 String    @id @default(cuid())
+  bookingId          String    @unique
+  checkInAt          DateTime?
+  checkOutAt         DateTime?
+  scheduledHours     Decimal   @db.Decimal(5, 2)
+  extraHoursProposed Decimal   @default(0) @db.Decimal(5, 2)
+  extraHoursApproved Boolean   @default(false)
+  verifiedByOtp      Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+model EarningsRecord {
+  id          String   @id @default(cuid())
+  bookingId   String   @unique
+  baseAmount  Decimal  @db.Decimal(10, 2)
+  extraAmount Decimal  @default(0) @db.Decimal(10, 2)
+  totalAmount Decimal  @db.Decimal(10, 2)
+  currency    String   @default("INR")
+  isSimulated Boolean  @default(true)
+  recordedAt  DateTime @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+}
