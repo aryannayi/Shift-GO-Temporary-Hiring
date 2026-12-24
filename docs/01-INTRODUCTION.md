@@ -2,40 +2,40 @@
 
 ## 1.1 Background
 
-Online shopping has become a normal part of everyday life, but the infrastructure behind it is out of reach for many small and independent sellers. Building and maintaining a storefront, handling payments, and attracting customers all require time and money that a small seller often does not have. Existing marketplace platforms solve part of this problem, but they tend to charge high commissions or offer limited control over how products are presented.
+Local retail stores, cafes, restaurants, and warehouses frequently face sudden staffing shortages caused by peak-hour rushes, seasonal demand, or last-minute worker absences. Traditional hiring processes—posting on generic job boards, screening resumes, and coordinating via phone calls or messaging apps—are too slow for same-day or next-day hourly shifts. At the same time, part-time and gig workers looking for short-term work in their neighbourhood struggle with fragmented communication, unclear hourly terms, and unverified attendance or payout tracking.
 
 ## 1.2 Purpose of the Project
 
-ShopSphere is a multi-vendor e-commerce platform that provides one shared marketplace in which many independent sellers can list and manage their own products, while customers browse, buy, and track orders from several sellers in a single checkout. The idea is similar to the seller model used by large marketplaces such as Etsy or Flipkart, scoped down to a feature set that can be designed, built, tested, and documented within a single semester.
+**ShiftGo** is an AI-assisted temporary workforce management platform that connects verified local businesses with available workers for short-term, hourly shifts. The platform streamlines the entire shift lifecycle—from AI-assisted shift drafting and skill-based matching to time-limited job offers, atomic shift booking, 6-digit OTP attendance verification, and simulated INR earnings tracking—within a unified web application.
 
 ## 1.3 Overview of the System
 
-The system is a web application with three types of registered users: **customers**, **sellers**, and **administrators**. Visitors who are not logged in (guests) can browse and search the catalogue before registering (section 8.1).
+ShiftGo is built as a full-stack Next.js web application with role-based workspaces for three types of registered users: **workers**, **businesses**, and **administrators** (see section 8). Unauthenticated visitors can land on the home page, browse open shifts via the public shifts API, or register for a worker or business account.
 
-- **Customers** browse and search the catalogue, add products from different sellers to one cart, pay once, and track each item of their order.
-- **Sellers** register a store, list and maintain their own products, and update the fulfilment status of the items they have sold.
-- **Administrators** approve new sellers, oversee all orders on the platform, and view management reports.
-- **An AI-assisted feature** suggests a product category to the seller from the title and description of a new listing, saving time and keeping the catalogue consistently organised.
+- **Workers (`/worker`)** browse open and rescue-active shifts, view skill and area match scores, apply to shifts, receive time-limited offers, accept offers atomically into confirmed bookings, verify arrival with a 6-digit check-in OTP, approve proposed extra hours, check out, and track simulated INR earnings.
+- **Businesses (`/business`)** register their establishment (pending admin verification), draft shift descriptions using Google Gemini AI (with deterministic fallback), publish shifts, review ranked applicants, send time-limited offers, propose extra hours, and monitor active bookings and rescue status.
+- **Administrators (`/admin`)** verify or reject pending business profiles, monitor active and rescue-active shifts across the platform, and inspect the immutable `AuditLog` trail.
+- **AI-assisted features** use Google Gemini (`gemini-2.5-flash`) with deterministic fallbacks to draft shift descriptions and explain worker-to-shift fit while keeping human approval in the loop.
 
 ## 1.4 Intended Audience
 
-This document is intended for the project guide and evaluators who assess the work, for future developers who may maintain or extend the system, and for any reader who wants to understand how the system was designed and why.
+This documentation is intended for project evaluators and guides assessing the ShiftGo capstone project, as well as developers who will maintain, test, or extend the platform in the future.
 
 ## 1.5 Organisation of This Document
 
 | Section | Title | What it covers |
 |---|---|---|
-| 1 | Introduction | Background, purpose, and overview |
-| 2 | Project Definition | Problem statement, objectives, scope, and deliverables |
-| 3 | Project Profile | Key facts about the project at a glance |
+| 1 | Introduction | Background, purpose, system overview, and document structure |
+| 2 | Project Definition | Problem statement, objectives, scope, assumptions, and deliverables |
+| 3 | Project Profile | Key project metadata and technology summary |
 | 4 | Tools and Technology | Technology stack with justification, tools, and deployment environment |
 | 5 | Feasibility Study | Technical, economic, operational, schedule, and legal feasibility |
-| 6 | Modules of the System | The functional modules, their API endpoints, and the machine learning module |
-| 7 | Features of the System | What the system offers each user, including security features |
-| 8 | Users of the System | User roles and their permissions |
-| 9 | Architecture Diagram | System architecture and the key design decisions |
+| 6 | Modules of the System | Functional modules, API conventions, endpoints, and AI integration |
+| 7 | Features of the System | Role-specific features, platform features, security controls, and known gaps |
+| 8 | Users of the System | User roles, technical expectations, and permissions matrix |
+| 9 | Architecture Diagram | System architecture and major design decision records |
 | 10 | UML Diagrams | Class, use case, sequence, and activity diagrams |
-| 11 | Database Design | Entity-relationship diagram and data dictionary |
-| 12 | GUI Design | Mock screens of the main user interfaces |
-| 13 | MIS Reports Design | Design of the management reports |
-| 14 | Conclusion and Future Scope | Summary, testing, limitations, and future scope |
+| 11 | Database Design | Database choice, ER diagram, data dictionary, and indexes |
+| 12 | GUI Design | Screen walkthroughs, UI states, and API mappings |
+| 13 | MIS Reports Design | Management report catalogue, parameters, and sample layouts |
+| 14 | Conclusion and Future Scope | Summary, objective traceability, QA/testing, limitations, and future work |

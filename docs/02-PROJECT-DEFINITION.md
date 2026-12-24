@@ -2,53 +2,53 @@
 
 ## 2.1 Problem Statement
 
-Small and independent sellers often lack the resources to build their own e-commerce storefronts. Existing marketplace platforms charge high commissions or limit customisation, and customers who want products from several small sellers must visit and pay on each seller's site separately.
+Small and medium local businesses—such as cafes, supermarkets, and express retail outlets—need reliable temporary staff on short notice, yet manual coordination over spreadsheets and messaging apps leads to double-bookings, slow replacements when someone cancels, and disputes over actual hours worked. Meanwhile, temporary workers need a transparent way to discover nearby shifts, lock in agreed hourly rates, and have their attendance and earnings recorded accurately.
 
-ShopSphere addresses this by providing a shared marketplace where multiple sellers can list and manage their own products, while customers enjoy a single, unified checkout across all sellers.
+ShiftGo addresses these problems by enforcing database-level booking locks, automating emergency rescue outreach when confirmed bookings are cancelled, verifying on-site check-ins with a 6-digit OTP, and assisting managers and workers with explainable AI tools.
 
 ## 2.2 Objectives
 
-1. Provide secure registration and login for customers, sellers, and administrators, with access limited to what each role needs.
-2. Allow approved sellers to create, update, and remove their own product listings.
-3. Allow customers to browse, search, and filter products from all sellers.
-4. Support a single cart and checkout that can contain items from several sellers, with payment through an online payment gateway.
-5. Prevent overselling by reserving stock when an order is placed and releasing it if payment is not completed.
-6. Let sellers update the fulfilment status of only their own items, and let customers track every item.
-7. Give administrators control over seller approval and visibility of platform-wide orders and management (MIS) reports.
-8. Reduce seller effort by suggesting a product category from the listing text using a machine learning model.
+1. Provide secure registration, login, and role-based access control for Workers, Businesses, and Administrators using HTTP-only JWT session cookies.
+2. Require admin verification of business profiles before a business can publish shifts on the platform.
+3. Assist verified businesses in drafting clear shift descriptions and required skills using Google Gemini AI with a deterministic fallback.
+4. Enable workers to discover open and rescue-active shifts, view 0–100 skill/area/experience match scores, and submit applications with explainable match reasons.
+5. Prevent double-bookings and capacity overruns during offer acceptance using PostgreSQL row-level locks (`SELECT ... FOR UPDATE`) and overlapping-time conflict detection.
+6. Trigger automated emergency rescue outreach (`RESCUE_ACTIVE` status and 15-minute urgent offers to up to 3 eligible workers) when an upcoming confirmed booking is cancelled.
+7. Verify worker attendance via a 6-digit check-in OTP, support business-proposed and worker-approved extra hours, and record simulated INR earnings upon check-out.
+8. Maintain an immutable `AuditLog` and in-app `Notification` trail for critical state transitions across the platform.
 
 ## 2.3 Scope
 
 **In scope**
 
-- Three user roles: Customer, Seller, Admin
-- Product catalogue with category and keyword search
-- Cart, checkout, and orders that span multiple sellers
-- Payment processing using a test-mode payment gateway
-- Seller-side order fulfilment and inventory management
-- Admin-side seller approval and order oversight
-- Management (MIS) reports for administrators and sellers
-- Category suggestion for sellers using a machine learning model
+- Three authenticated user roles: `WORKER`, `BUSINESS`, and `ADMIN`
+- Business registration and admin verification workflow (`PENDING`, `VERIFIED`, `REJECTED`)
+- Shift creation with AI-assisted description drafting (`POST /api/ai/job-description`)
+- Shift browsing with area, skill, and keyword filters (`GET /api/shifts`)
+- Worker applications with deterministic/AI match scoring (`POST /api/shifts/[id]/apply`)
+- Time-limited shift offers (`POST /api/shifts/[id]/offers`) and atomic offer acceptance (`POST /api/offers/[id]/accept`)
+- Booking cancellation with automated emergency rescue offer dispatch (`POST /api/bookings/[id]/cancel`)
+- 6-digit OTP check-in, check-out, extra-hours proposal/approval, and simulated INR `EarningsRecord` generation
+- Admin oversight dashboard (`GET /api/admin/overview`) and demo data seeder (`POST /api/dev/seed`)
 
 **Out of scope**
 
-- Product reviews and ratings
-- Coupon and discount engine
-- Shipping charges and tax calculation (shipping is free and prices include all taxes)
-- Product recommendation system
-- Live courier or logistics integration (sellers update fulfilment status manually)
-- Native mobile application (the system is a web application)
+- Live payment gateway disbursements or real bank transfers (earnings are recorded with `isSimulated: true` in INR)
+- Real-time SMS, WhatsApp, or push notifications outside the database `Notification` table
+- Native iOS/Android mobile applications (ShiftGo is a responsive web application)
+- Automated worker background checks or government ID OCR verification
+- Post-shift mutual star-rating submission UI (worker `rating` and `completedJobs` fields exist in the schema and are seeded/incremented, while interactive rating forms are left for future scope)
 
 ## 2.4 Assumptions and Constraints
 
-- Users have an internet connection and a modern web browser.
-- Payments run in the payment gateway's test mode; no real money is processed.
-- The platform supports a single currency (Indian Rupees) and the English language.
-- The system is developed by a small team within one semester, which is why the scope above is deliberately limited.
+- Users access the application through a modern web browser with an active internet connection.
+- All monetary values (hourly rates and earnings) are denominated in Indian Rupees (`INR`), and initial seeded demo data targets Ahmedabad localities.
+- AI features depend on `GEMINI_API_KEY`; when the key is missing or a Gemini call times out after 8 seconds, the system seamlessly falls back to deterministic templates and scoring.
+- Earnings records are simulated (`isSimulated: true`) for academic demonstration and do not trigger real financial settlements.
 
 ## 2.5 Deliverables
 
-- The working application: web frontend, backend API, and database
-- The trained category-suggestion model and its training code
-- A GitHub repository containing all source code and this documentation
-- A deployed demonstration version of the application
+- Full-stack ShiftGo web application (`src/app/`, `src/components/`, `src/lib/`) built with Next.js App Router, React, and TypeScript
+- PostgreSQL relational schema and Prisma configuration (`prisma/schema.prisma`, `prisma7.config.ts`)
+- OpenAPI 3.0.3 API specification ([docs/openapi.yaml](openapi.yaml))
+- Complete capstone documentation (`docs/01-INTRODUCTION.md` through `docs/14-CONCLUSION-AND-FUTURE-SCOPE.md`) and `README.md`

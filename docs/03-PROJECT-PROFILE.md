@@ -1,25 +1,22 @@
 # 3. Project Profile
 
-> **Sample document.** Names, dates, and institution details below are placeholders. Replace them with your own.
-
 | Item | Details |
 |---|---|
-| **Project title** | ShopSphere: Multi-Vendor E-Commerce Platform |
+| **Project title** | ShiftGo: AI-Assisted Temporary Workforce Management Platform |
 | **Project type** | Capstone project |
-| **Domain** | E-commerce, with an applied machine learning component |
-| **Platform** | Web application |
+| **Domain** | On-demand temporary staffing & workforce operations, with applied generative AI |
+| **Platform** | Full-stack web application |
 | **Team members** | [Student 1 name, enrolment number]<br>[Student 2 name, enrolment number] |
 | **Project guide** | [Guide name and designation] |
 | **Project coordinator** | [Coordinator name] |
 | **Department** | [Department name] |
 | **Institution** | [Institution name] |
-| **Academic year** | [Year] |
+| **Academic year** | [Academic year] |
 | **Project duration** | 14 weeks (see section 5.4) |
-| **Front end** | React, TypeScript, Tailwind CSS |
-| **Back end** | Node.js, Express, TypeScript |
-| **Database** | PostgreSQL |
-| **Machine learning** | Python, scikit-learn (training); model runs inside the Node.js backend |
-| **Payment gateway** | Razorpay (test mode) |
-| **Deployment** | Vercel (web frontend), Render (backend and database) |
-| **Source code repository** | https://github.com/FCAIT-PG/Capstone-Sample |
-| **Live demo** | https://shopsphere-demo.vercel.app *(placeholder)* |
+| **Front end** | Next.js 16.5 (App Router), React 19, TypeScript 5, Tailwind CSS v4, `@base-ui/react`, `framer-motion`, `lucide-react` |
+| **Back end** | Next.js Route Handlers (`src/app/api/`), TypeScript 5, `zod`, `bcryptjs`, `jose` |
+| **Database & ORM** | PostgreSQL (Neon Serverless via `@neondatabase/serverless` and `@prisma/adapter-neon`), Prisma 7 (`@prisma/client`) |
+| **AI integration** | Google Gemini (`@google/genai`, `gemini-2.5-flash`) with deterministic fallback templates and scoring |
+| **Deployment** | Vercel (Next.js full-stack app) and Neon (managed serverless PostgreSQL) |
+| **Source code repository** | `Shift-GO-Temporary-Hiring` |
+| **Live demo** | [Add deployed URL if applicable] |

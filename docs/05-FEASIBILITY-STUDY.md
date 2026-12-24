@@ -1,68 +1,68 @@
 # 5. Feasibility Study
 
-A feasibility study checks whether the project can realistically be completed and whether it is worth building. ShopSphere was assessed on five dimensions.
+A feasibility study evaluates whether ShiftGo can realistically be built, deployed, and adopted within capstone constraints. The project was assessed across five dimensions.
 
 ## 5.1 Technical Feasibility
 
-The system uses mainstream, well-documented technologies (React, Node.js, Express, PostgreSQL), all of which the team already knew or could learn from freely available material. TypeScript is used on both the frontend and the backend, which reduces the learning load for a small team. Payment processing is delegated to an established payment gateway rather than built from scratch, and the machine learning component uses a lightweight model (TF-IDF with logistic regression) that trains in seconds on an ordinary laptop. No specialised hardware is needed.
+ShiftGo is built on a unified TypeScript stack (Next.js App Router, React, Prisma, and PostgreSQL), which reduces context switching and keeps frontend components, API route handlers, and database schemas aligned. Critical concurrency challenges—such as two workers attempting to accept the last slot of a shift simultaneously—are solved directly with PostgreSQL row-level locking (`SELECT ... FOR UPDATE`) inside `prisma.$transaction`. AI features use the `@google/genai` SDK (`gemini-2.5-flash`) with an 8-second timeout and deterministic fallback templates, eliminating any hard runtime dependency on external AI availability.
 
 **Conclusion:** technically feasible.
 
 ## 5.2 Economic Feasibility
 
-| Item | Cost during development |
+| Item | Cost during development & demo |
 |---|---|
-| Development tools (editor, Git, Node.js, Python, PostgreSQL) | Free and open source |
-| Hosting (frontend, backend, database) | Free or low-cost tiers are sufficient for a demonstration |
-| Payment gateway | No charge in test mode |
-| Dataset for the machine learning model | Public dataset, no cost |
-| Domain name | Optional; the hosting platforms provide free sub-domains |
+| Development tools (VS Code, Git, Node.js, TypeScript, Prisma) | Free and open source |
+| Database hosting (Neon PostgreSQL) | Free tier sufficient for development and demo workloads |
+| Application hosting (Vercel / Node.js) | Free tier sufficient for capstone demonstration |
+| AI API (`gemini-2.5-flash`) | Free/low-cost developer tier; deterministic fallback works at zero cost |
+| Payment settlement | Simulated in-app (`EarningsRecord.isSimulated = true`), avoiding gateway fees |
 
-The development cost is essentially the team's time. For a real deployment, costs would include paid hosting for higher traffic and transaction fees charged by the payment gateway in live mode; these would be recovered through a small commission or subscription charged to sellers.
+For a commercial launch, operating costs would consist of managed database scaling, serverless compute, SMS/OTP delivery, and payment gateway transaction fees, offset by per-shift platform commissions or business subscriptions.
 
-**Conclusion:** economically feasible for a capstone project, and commercially plausible if taken to production.
+**Conclusion:** economically feasible.
 
 ## 5.3 Operational Feasibility
 
-- The interfaces follow familiar e-commerce conventions, so customers need no training.
-- Sellers manage their own listings and orders through simple forms and tables.
-- Administrator work is kept light: approving sellers and reviewing reports.
-- The category suggestion feature reduces seller effort and does not remove their control, so it fits naturally into the listing workflow.
+- **Workers** use a clean dashboard (`/worker`) to filter shifts, apply in one click, accept time-limited offers, enter a 6-digit check-in OTP, and view earnings.
+- **Businesses** use `/business` to draft shifts with AI assistance, review match-scored applicants, send offers, and propose extra hours without spreadsheet tracking.
+- **Administrators** use `/admin` to verify businesses and monitor rescue-active shifts and audit logs with minimal manual overhead.
 
-**Conclusion:** operationally feasible; users can adopt the system with minimal effort.
+**Conclusion:** operationally feasible for non-technical local business owners and shift workers.
 
 ## 5.4 Schedule Feasibility
 
 | Weeks | Phase | Main activities |
 |---|---|---|
-| 1 to 2 | Requirements and planning | Problem definition, scope, feasibility, team roles |
-| 3 to 4 | Design | Architecture, database design, UML diagrams, mock screens |
-| 5 to 9 | Core development | Authentication, products, cart and orders, payment integration, frontend screens |
-| 10 to 11 | Machine learning component | Dataset preparation, model training and evaluation, integration into the backend |
-| 12 | Testing | Unit, integration, and manual testing; fixing defects |
-| 13 | Deployment and documentation | Deploy the application, finalise documentation |
-| 14 | Buffer and submission | Reserve time for delays, final review, presentation |
+| 1 to 2 | Requirements & planning | Problem definition, domain modelling, user roles, and scope |
+| 3 to 4 | Schema & architecture design | Prisma schema (`prisma/schema.prisma`), API contract (`openapi.yaml`), UI layout |
+| 5 to 8 | Core backend & auth | JWT cookie auth, registration, shift CRUD, applications, and atomic offer/booking locks |
+| 9 to 10 | Rescue, attendance & AI | Cancellation rescue outreach, OTP check-in/out, extra hours, Gemini drafting & match scoring |
+| 11 to 12 | Frontend dashboards & seeding | `/worker`, `/business`, `/admin` UIs, landing page, and `/api/dev/seed` |
+| 13 | Verification & documentation | End-to-end API/UI testing, documentation (`docs/01`–`14`) |
+| 14 | Buffer & submission | Final polish, defect fixes, and presentation readiness |
 
-**Conclusion:** the scope fits within the available time, with one buffer week for slippage.
+**Conclusion:** the scope fits cleanly within a 14-week capstone schedule.
 
 ## 5.5 Legal and Ethical Feasibility
 
-- The application never stores card details; payments are handled entirely by the payment gateway.
-- The dataset used to train the model contains only public product text and no personal data. Its licence permits this use.
-- User passwords are stored only as salted hashes, and personal data collected (name, email) is limited to what the system needs.
+- Passwords are stored exclusively as salted `bcryptjs` hashes (`passwordHash`), never in plain text.
+- Session tokens are stored in `httpOnly`, `sameSite: "lax"` cookies (`shiftgo_token`).
+- Earnings are explicitly marked `isSimulated: true` so no real financial transactions or card details are stored or processed.
+- AI outputs (shift descriptions and match reasons) are strictly advisory and require human review before publishing or shortlisting, reducing algorithmic bias risks.
 
-**Conclusion:** no legal or ethical obstacles were identified.
+**Conclusion:** no legal or ethical blockers identified.
 
 ## 5.6 Risks and Mitigation
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
-| Payment integration takes longer than planned | Medium | Use the gateway's test mode and webhooks early in development |
-| Two customers buy the last unit of a product | Medium | Reserve stock inside a database transaction when the order is placed |
-| Model accuracy is too low to be useful | Low | Show three suggestions with confidence scores and let the seller decide |
-| Team member unavailable | Medium | Keep documentation current and use small, regular commits so work can be picked up by others |
-| Free hosting limits are exceeded | Low | The demonstration load is small; the architecture can move to paid tiers without code changes |
+| Race condition when multiple workers accept the last shift slot | Medium | Use PostgreSQL `SELECT ... FOR UPDATE` locks on both `Offer` and `Shift` rows inside `prisma.$transaction` |
+| Overlapping shift bookings for the same worker | Medium | Query existing `CONFIRMED` / `CHECKED_IN` bookings for time-window overlap before confirming |
+| Gemini API latency, quota limits, or missing key | Medium | Enforce an 8-second timeout and automatically fall back to deterministic templates and scoring (`src/lib/ai.ts`) |
+| Unverified businesses posting fraudulent shifts | Low | Require `VerificationStatus.VERIFIED` (set by `ADMIN`) before `POST /api/shifts` succeeds |
+| Sudden worker cancellation before shift start | Medium | Automatically transition upcoming shifts to `RESCUE_ACTIVE` and dispatch 15-minute urgent offers |
 
 ## 5.7 Overall Conclusion
 
-The project is technically, economically, operationally, and legally feasible, and can be completed in the planned schedule.
+ShiftGo is technically sound, cost-effective, operationally intuitive, and legally compliant, making it fully feasible to build and demonstrate within the capstone timeline.
